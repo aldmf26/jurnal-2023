@@ -92,7 +92,8 @@ class GudangBkController extends Controller
         }
 
         [$data, $recordsTotal, $recordsFiltered] = GudangBkModel::datatableGudangBk(
-            $nmgudang, $start, $length, $search, $orderCol, $orderDir
+            $nmgudang, $start, $length, $search, $orderCol, $orderDir,
+            $r->boolean('termasuk_kosong')
         );
 
         return response()->json([
@@ -446,6 +447,9 @@ class GudangBkController extends Controller
         // $sheet7->getStyle('A2:M' . $kolom - 1)->applyFromArray($style);
 
 
+        $this->sheetReject($spreadsheet, $style_atas, $style);
+        $spreadsheet->setActiveSheetIndex(0);
+
         $namafile = "Gudang Bahan baku.xlsx";
 
         $writer = new Xlsx($spreadsheet);
@@ -458,6 +462,34 @@ class GudangBkController extends Controller
         $writer->save('php://output');
         exit();
     }
+    // Semua barang di tab Reject ikut, termasuk yang harganya 0, supaya tidak hilang saat file di-import lagi
+    private function sheetReject(Spreadsheet $spreadsheet, array $style_atas, array $style)
+    {
+        $sheet = $spreadsheet->createSheet(2);
+        $sheet->setTitle('Reject');
+        $sheet->fromArray([
+            'ID', 'Buku', 'Date', 'Grade', 'Pcs', 'Gram', 'Rp/Gr', 'Lot',
+            'Keterangan/Nama Partai Herry', 'Keterangan/Nama Partai Sinta', 'Ttl Rp', 'Lok',
+        ]);
+        $sheet->getStyle('A1:L1')->applyFromArray($style_atas);
+        $sheet->setCellValue('N2', 'kl mau import barang baru id kosongkan');
+
+        $kolom = 2;
+        foreach (GudangBkModel::semuaGudangBk('reject') as $d) {
+            $sheet->fromArray([
+                $d->id_buku_campur, null, $d->tgl, null, $d->pcs, $d->gr, $d->rupiah, $d->no_lot,
+                null, null, $d->rupiah * $d->gr, null,
+            ], null, 'A' . $kolom, true);
+            // Teks ditulis eksplisit supaya isi berawalan "=" tidak dianggap rumus
+            foreach (['B' => $d->buku, 'D' => $d->nm_grade, 'I' => $d->ket, 'J' => $d->ket2, 'L' => $d->lok_tgl] as $huruf => $teks) {
+                $sheet->setCellValueExplicit($huruf . $kolom, (string) $teks, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            }
+            $kolom++;
+        }
+
+        $sheet->getStyle('A1:L' . ($kolom - 1))->applyFromArray($style);
+    }
+
     public function export_gudang_produksi(Request $r)
     {
         $style_atas = array(
@@ -929,13 +961,13 @@ class GudangBkController extends Controller
                         try {
                             if (empty($rowData[0])) {
                                 DB::table('buku_campur')->insert([
-                                    'no_lot' => $rowData[8],
+                                    'no_lot' => $rowData[7],
                                     'id_grade' => '1',
-                                    'pcs' => $rowData[5],
-                                    'gr' => $rowData[6],
-                                    'rupiah' => $rowData[7],
-                                    'ket' => empty($rowData[9]) ? ' ' : $rowData[9],
-                                    'ket2' => empty($rowData[10]) ? ' ' : $rowData[10],
+                                    'pcs' => $rowData[4],
+                                    'gr' => $rowData[5],
+                                    'rupiah' => $rowData[6],
+                                    'ket' => empty($rowData[8]) ? ' ' : $rowData[8],
+                                    'ket2' => empty($rowData[9]) ? ' ' : $rowData[9],
                                     'lok_tgl' => empty($rowData[11]) ? ' ' : $rowData[11],
                                     'approve' => 'Y',
                                     'gudang' => $gudang,

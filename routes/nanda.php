@@ -12,6 +12,7 @@ use App\Http\Controllers\FakturPenjualanController;
 use App\Http\Controllers\GradeController;
 use App\Http\Controllers\GudangBjController;
 use App\Http\Controllers\GudangBkController;
+use App\Http\Controllers\GudangRejectController;
 use App\Http\Controllers\GudangCetakController;
 use App\Http\Controllers\GudangController;
 use App\Http\Controllers\GudangGradingController;
@@ -381,6 +382,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/history_opname_mtd', 'history_opname_mtd')->name('history_opname_mtd');
     });
 
+    Route::controller(GudangRejectController::class)
+        ->prefix('gudangReject')
+        ->name('gudangReject.')
+        ->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/export', 'export')->name('export');
+            Route::post('/import', 'import')->name('import');
+        });
     Route::controller(GudangBkController::class)
         ->prefix('gudangBk')
         ->name('gudangBk.')

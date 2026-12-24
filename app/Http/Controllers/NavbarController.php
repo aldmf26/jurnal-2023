@@ -173,6 +173,12 @@ class NavbarController extends Controller
                 'deskripsi' => 'membuat pengajuan pembelian ke pemasok',
             ],
             [
+                'judul' => 'Gudang Reject',
+                'route' => 'gudangReject.index',
+                'img' => 'warehouse2.png',
+                'deskripsi' => 'melihat stok barang reject',
+            ],
+            [
                 'judul' => 'Pembayaran BK',
                 'route' => 'pembayaranbk',
                 'img' => 'paid-search.png',

@@ -5,24 +5,16 @@
             <div class="col-lg-6">
                 <h6 class="float-start mt-1">{{ $title }} </h6>
             </div>
+            @if ($nm_gudang != 'reject')
             <div class="col-lg-6">
                 @if (auth()->user()->posisi_id == '1')
                     <x-theme.button modal="Y" idModal="import" icon="fas fa-upload" addClass="float-end"
                         teks="Import" />
-                    <x-theme.button modal="Y" idModal="import2" icon="fas fa-upload" addClass="float-end"
-                        teks="Import G Gabung" />
                     <form action="{{ route('gudangBk.export_buku_campur_bk') }}" method="post">
                         @csrf
                         <button class="btn btn-success float-end me-2"><i class="fas fa-file-excel"></i> Export</button>
                     </form>
-                    <form action="{{ route('gudangBk.export_gudang_produksi') }}" method="post">
-                        @csrf
-                        <button class="btn btn-success float-end me-2"><i class="fas fa-file-excel"></i> Export
-                            G Gabung</button>
-                    </form>
                 @else
-                    <x-theme.button modal="Y" idModal="import2" icon="fas fa-upload" addClass="float-end"
-                        teks="Import G Gabung" />
                     <form action="{{ route('gudangBk.export_gudang_produksi') }}" method="post">
                         @csrf
                         <button class="btn btn-success float-end me-2"><i class="fas fa-file-excel"></i> Export
@@ -32,15 +24,30 @@
 
 
             </div>
+            @else
+            <div class="col-lg-6">
+                <x-theme.button modal="Y" idModal="importReject" icon="fas fa-upload" addClass="float-end"
+                    teks="Import" />
+                {{-- Export presiden di tab Reject sama dengan tab lain: semua gudang, satu sheet per gudang --}}
+                <form action="{{ empty($gudang_sendiri) && $presiden ? route('gudangBk.export_buku_campur_bk') : route('gudangReject.export') }}"
+                    method="post">
+                    @csrf
+                    <input type="hidden" name="dari_tab" value="{{ empty($gudang_sendiri) ? 1 : 0 }}">
+                    <button class="btn btn-success float-end me-2"><i class="fas fa-file-excel"></i> Export</button>
+                </form>
+            </div>
+            @endif
         </div>
     </x-slot>
     <x-slot name="cardBody">
         @csrf
         <section class="row">
 
-            <div class="col-lg-9">
-                @include('gudang_bk.nav')
-            </div>
+            @empty($gudang_sendiri)
+                <div class="col-lg-9">
+                    @include('gudang_bk.nav')
+                </div>
+            @endempty
             <div class="col-lg-12 mt-2">
 
                 <table class="table table-hover table-bordered" id="tableGudangBk" width="100%">
@@ -71,6 +78,7 @@
             </div>
 
         </section>
+        @if ($nm_gudang != 'reject')
         <form action="{{ route('gudangBk.import_buku_campur_bk') }}" method="post" enctype="multipart/form-data">
             @csrf
             <x-theme.modal title="Gudang Bk" idModal="import" btnSave="Y">
@@ -84,19 +92,18 @@
 
             </x-theme.modal>
         </form>
-        <form action="{{ route('gudangBk.import_gudang_produksi_new') }}" method="post" enctype="multipart/form-data">
+        @else
+        <form action="{{ route('gudangReject.import') }}" method="post" enctype="multipart/form-data">
             @csrf
-            <x-theme.modal title="Gudang Gabung" idModal="import2" btnSave="Y">
-                <div class="row">
-                    <div class="col-lg-12">
-                        <label for="">File</label>
-                        <input type="file" class="form-control" name="file">
-                        <input type="hidden" name="gudang" value="{{ $nm_gudang }}" id="">
-                    </div>
-                </div>
-
+            <input type="hidden" name="dari_tab" value="{{ empty($gudang_sendiri) ? 1 : 0 }}">
+            <x-theme.modal title="Import Gudang Reject" idModal="importReject" btnSave="Y">
+                <label for="fileReject">File</label>
+                <input type="file" class="form-control" name="file" id="fileReject" accept=".xlsx" required>
+                <small class="text-muted">Gunakan file dari tombol Export. Kosongkan ID untuk barang baru. Barang yang
+                    tidak ada di file tidak berubah.</small>
             </x-theme.modal>
         </form>
+        @endif
     </x-slot>
 
     @section('scripts')
@@ -174,6 +181,7 @@
                         url: "{{ route('gudangBk.datatable') }}",
                         data: (d) => {
                             d.nm_gudang = "{{ $nm_gudang }}";
+                            d.termasuk_kosong = {{ empty($gudang_sendiri) ? 0 : 1 }};
                         }
                     },
                     columns: columns,

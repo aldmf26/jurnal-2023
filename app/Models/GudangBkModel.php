@@ -39,21 +39,31 @@ class GudangBkModel extends Model
         return $result;
     }
 
-    private static function baseGudangBkQuery($nmgudang)
+    private static function baseGudangBkQuery($nmgudang, $termasukKosong = false)
     {
+        // $termasukKosong: ikutkan juga barang yang tidak punya gudang (dipakai halaman Gudang Reject)
+        $filterGudang = function ($kolom) use ($nmgudang, $termasukKosong) {
+            return function ($q) use ($kolom, $nmgudang, $termasukKosong) {
+                $q->where($kolom, $nmgudang);
+                if ($termasukKosong) {
+                    $q->orWhereNull($kolom)->orWhere($kolom, '');
+                }
+            };
+        };
+
         return DB::table('buku_campur as a')
             ->leftJoin('grade as b', 'b.id_grade', '=', 'a.id_grade')
             ->leftJoin('grading as c', 'c.no_nota', '=', 'a.no_nota')
             ->leftJoin('buku_campur_approve as d', 'd.id_buku_campur', '=', 'a.id_buku_campur')
             ->where('a.gabung', 'T')
-            ->where(function ($q) use ($nmgudang) {
-                $q->where(function ($q2) use ($nmgudang) {
+            ->where(function ($q) use ($filterGudang) {
+                $q->where(function ($q2) use ($filterGudang) {
                     $q2->where('a.approve', 'T')
-                        ->where('a.gudang', $nmgudang)
+                        ->where($filterGudang('a.gudang'))
                         ->whereNotNull('a.rupiah');
-                })->orWhere(function ($q2) use ($nmgudang) {
+                })->orWhere(function ($q2) use ($filterGudang) {
                     $q2->where('a.approve', '<>', 'T')
-                        ->where('d.gudang', $nmgudang)
+                        ->where($filterGudang('d.gudang'))
                         ->where(function ($q3) {
                             $q3->whereNotNull('d.rupiah')
                                 ->orWhereNotNull('a.rupiah');
@@ -80,9 +90,9 @@ class GudangBkModel extends Model
         return (clone self::baseGudangBkQuery($nmgudang))->count();
     }
 
-    public static function totalGudangBk($nmgudang)
+    public static function totalGudangBk($nmgudang, $termasukKosong = false)
     {
-        $row = (clone self::baseGudangBkQuery($nmgudang))
+        $row = (clone self::baseGudangBkQuery($nmgudang, $termasukKosong))
             ->selectRaw("SUM(IF(a.approve = 'T', a.pcs, d.pcs)) as pcs,
                 SUM(IF(a.approve = 'T', a.gr, d.gr)) as gr,
                 SUM(IF(a.approve = 'T', a.rupiah, IF(d.rupiah IS NULL, a.rupiah, d.rupiah)) * IF(a.approve = 'T', a.gr, d.gr)) as ttl_rp")
@@ -90,7 +100,16 @@ class GudangBkModel extends Model
         return $row;
     }
 
-    public static function datatableGudangBk($nmgudang, $start, $length, $search, $orderCol, $orderDir)
+    public static function semuaGudangBk($nmgudang, $termasukKosong = false, $kunci = false)
+    {
+        return self::baseGudangBkQuery($nmgudang, $termasukKosong)
+            ->addSelect('a.no_nota', 'd.id_buku_campur as id_approve')
+            ->orderBy('a.id_buku_campur')
+            ->when($kunci, fn($q) => $q->lockForUpdate())
+            ->get();
+    }
+
+    public static function datatableGudangBk($nmgudang, $start, $length, $search, $orderCol, $orderDir, $termasukKosong = false)
     {
         $allowedOrder = [
             'id_buku_campur', 'buku', 'tgl', 'nm_grade',
@@ -101,7 +120,7 @@ class GudangBkModel extends Model
         }
         $orderDir = strtolower($orderDir) === 'desc' ? 'desc' : 'asc';
 
-        $base = self::baseGudangBkQuery($nmgudang);
+        $base = self::baseGudangBkQuery($nmgudang, $termasukKosong);
         $recordsTotal = (clone $base)->count();
 
         if ($search !== '' && $search !== null) {
