@@ -2,7 +2,7 @@
     $angka = fn($n) => $n === null ? '-' : number_format($n, 0, ',', '.');
     $jumlah = fn($baris) => array_sum(array_column($baris, 2));
     $persen = fn($i) => number_format($total[$i] ? ($selisih[$i] / $total[$i]) * 100 : 0, 1, ',', '.') . '%';
-    $judul = [['Barang masuk', 'Barang sekarang di mana'], ['Biaya', 'Hasil']];
+    $judul = [['Barang masuk', 'ket'], ['Biaya', 'Hasil']];
 @endphp
 <x-theme.app title="{{ $title }}" table="Y" sizeCard="12">
 
