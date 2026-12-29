@@ -81,47 +81,6 @@
                 @endforeach
             </div>
         @endforeach
-        @if ($presiden)
-            <form method="POST" action="{{ route('laporanStok.tutupBuku') }}" class="mt-3">
-                @csrf
-                <div class="row g-2 align-items-end">
-                    <div class="col-lg-3">
-                        <label class="form-label">Tanggal saldo awal</label>
-                        <input type="date" name="tanggal" class="form-control" required>
-                    </div>
-                    <div class="col-lg-2">
-                        <label class="form-label">Gram (gudang bk)</label>
-                        <input type="number" step="0.001" min="0" name="gr" class="form-control" required>
-                    </div>
-                    <div class="col-lg-2">
-                        <label class="form-label">Rupiah</label>
-                        <input type="number" step="0.01" min="0" name="rp" class="form-control" required>
-                    </div>
-                    <div class="col-lg-2">
-                        <button type="submit" class="btn btn-warning">Simpan saldo awal</button>
-                    </div>
-                </div>
-            </form>
-            @if ($daftarTutup->count())
-                <p class="small text-muted mt-2 mb-0">
-                    Tutup buku tersimpan:
-                    @foreach ($daftarTutup as $t)
-                        {{ date('d-m-Y', strtotime($t->tanggal)) }} (disimpan {{ date('d-m-Y H:i', strtotime($t->created_at)) }}){{ $loop->last ? '' : ', ' }}
-                    @endforeach
-                </p>
-            @endif
-        @endif
-        <small class="text-muted">
-            Periode memakai tanggal nota pembelian, sedangkan posisi barangnya adalah posisi hari ini.
-            Stok awal = barang sebelum tanggal dari yang masih ada sekarang, dihitung di kiri dan kanan.
-            Proses termasuk pembelian in bk yang barangnya tidak tercatat di buku campur.
-            Reject/jual hanya barang yang masih tampil di gudang Reject. Barang hapus (gabung = Y) dihitung sebagai stok di kanan.
-            Selisih plus berarti ada stok yang belum tercatat di kolom mana pun, selisih minus berarti ada barang yang terhitung dua kali.
-            Klik baris untuk melihat detailnya. Tanda - berarti datanya belum ada.
-            Pembelian blm masuk bk: {{ $jumlahNota }} nota, {{ $notaTanpaHarga }} di antaranya
-            belum ada harga.
-        </small>
-
         <x-theme.modal title="Detail" idModal="detailStok" btnSave="T" size="modal-xl">
             <p class="detail-info" role="status"></p>
             <div class="table-responsive detail-isi"></div>
