@@ -13,6 +13,7 @@ use App\Http\Controllers\GradeController;
 use App\Http\Controllers\GudangBjController;
 use App\Http\Controllers\GudangBkController;
 use App\Http\Controllers\GudangRejectController;
+use App\Http\Controllers\LaporanStokController;
 use App\Http\Controllers\GudangCetakController;
 use App\Http\Controllers\GudangController;
 use App\Http\Controllers\GudangGradingController;
@@ -382,6 +383,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/history_opname_mtd', 'history_opname_mtd')->name('history_opname_mtd');
     });
 
+    Route::get('/laporanStok', [LaporanStokController::class, 'index'])->name('laporanStok.index');
+    Route::get('/laporanStok/detail/{jenis}', [LaporanStokController::class, 'detail'])->name('laporanStok.detail');
+    Route::post('/laporanStok/tutupBuku', [LaporanStokController::class, 'tutupBuku'])->name('laporanStok.tutupBuku');
     Route::controller(GudangRejectController::class)
         ->prefix('gudangReject')
         ->name('gudangReject.')
@@ -397,6 +401,9 @@ Route::middleware('auth')->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/datatable', 'datatable')->name('datatable');
             Route::get('/wip', 'wip')->name('wip');
+            Route::get('/campur', 'campur')->name('campur');
+            Route::get('/pratinjauGabung', 'pratinjauGabungForm')->name('pratinjauGabungForm');
+            Route::post('/pratinjauGabung', 'pratinjau_gabung')->name('pratinjau_gabung');
             Route::get('/gudangProduksiGabung', 'gudangProduksiGabung')->name('gudangProduksiGabung');
             Route::post('/export_buku_campur_bk', 'export_buku_campur_bk')->name('export_buku_campur_bk');
             Route::post('/import_buku_campur_bk', 'import_buku_campur_bk')->name('import_buku_campur_bk');

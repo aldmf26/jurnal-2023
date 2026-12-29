@@ -39,8 +39,9 @@ class GudangBkModel extends Model
         return $result;
     }
 
-    private static function baseGudangBkQuery($nmgudang, $termasukKosong = false)
+    private static function baseGudangBkQuery($nmgudang, $termasukKosong = false, $tidakTampil = false)
     {
+        // $tidakTampil: ambil barang gabung = Y dari semua gudang, $nmgudang diabaikan
         // $termasukKosong: ikutkan juga barang yang tidak punya gudang (dipakai halaman Gudang Reject)
         $filterGudang = function ($kolom) use ($nmgudang, $termasukKosong) {
             return function ($q) use ($kolom, $nmgudang, $termasukKosong) {
@@ -55,8 +56,11 @@ class GudangBkModel extends Model
             ->leftJoin('grade as b', 'b.id_grade', '=', 'a.id_grade')
             ->leftJoin('grading as c', 'c.no_nota', '=', 'a.no_nota')
             ->leftJoin('buku_campur_approve as d', 'd.id_buku_campur', '=', 'a.id_buku_campur')
-            ->where('a.gabung', 'T')
-            ->where(function ($q) use ($filterGudang) {
+            ->where('a.tersembunyi', 0)
+            ->where('a.gabung', $tidakTampil ? 'Y' : 'T')
+            // Barang yang sudah tercatat di riwayat_gabung sudah dihitung di hasil gabungnya
+            ->when($tidakTampil, fn($q) => $q->whereNotIn('a.id_buku_campur', DB::table('riwayat_gabung')->select('id_asal')))
+            ->when(!$tidakTampil, fn($query) => $query->where(function ($q) use ($filterGudang) {
                 $q->where(function ($q2) use ($filterGudang) {
                     $q2->where('a.approve', 'T')
                         ->where($filterGudang('a.gudang'))
@@ -69,7 +73,7 @@ class GudangBkModel extends Model
                                 ->orWhereNotNull('a.rupiah');
                         });
                 });
-            })
+            }))
             ->selectRaw("a.id_buku_campur, a.approve,
                 IF(a.approve = 'T', c.tgl, d.tgl) as tgl,
                 a.no_lot, a.gudang, a.gabung,
@@ -90,6 +94,26 @@ class GudangBkModel extends Model
         return (clone self::baseGudangBkQuery($nmgudang))->count();
     }
 
+    /** Barang gabung = Y yang punya nota, menurut periode (sama seperti filter baris lain). Riwayat gabung tidak dihitung lagi. */
+    public static function gabungYQuery(?array $periode = null)
+    {
+        $barang = self::baseGudangBkQuery('reject', false, true)
+            ->leftJoin('invoice_bk as i', 'i.no_nota', '=', 'a.no_nota')
+            ->whereNotNull('i.no_nota')
+            ->addSelect('a.no_nota')
+            ->selectRaw("COALESCE(i.tgl, IF(a.approve = 'T', c.tgl, d.tgl)) as tgl_nota")
+            ->whereNotNull('a.rupiah');
+
+        return DB::query()->fromSub($barang, 's')
+            ->when($periode, fn($q) => $q->whereBetween('tgl_nota', $periode));
+    }
+
+    public static function gabungYTotal(?array $periode = null)
+    {
+        return self::gabungYQuery($periode)
+            ->selectRaw('COUNT(*) as jumlah, COALESCE(SUM(gr), 0) as gr, COALESCE(SUM(gr * rupiah), 0) as ttl_rp')
+            ->first();
+    }
     public static function totalGudangBk($nmgudang, $termasukKosong = false)
     {
         $row = (clone self::baseGudangBkQuery($nmgudang, $termasukKosong))
@@ -98,6 +122,35 @@ class GudangBkModel extends Model
                 SUM(IF(a.approve = 'T', a.rupiah, IF(d.rupiah IS NULL, a.rupiah, d.rupiah)) * IF(a.approve = 'T', a.gr, d.gr)) as ttl_rp")
             ->first();
         return $row;
+    }
+
+    /** $sudahHarga: true = hanya yang ada harga (termasuk minus, sama seperti Export), false = hanya yang harganya 0, null = semua */
+    // $periode: [dari, sampai] menurut tanggal nota pembelian; barang tanpa nota memakai tanggal barangnya
+    // $tidakTampil: tambahkan barang gabung = Y dari semua gudang, hanya yang ada nota pembeliannya
+    private static function stok($nmgudang, ?bool $sudahHarga, bool $tidakTampil, ?array $periode)
+    {
+        $barang = fn($gabungY) => self::baseGudangBkQuery($nmgudang, false, $gabungY)
+            ->leftJoin('invoice_bk as i', 'i.no_nota', '=', 'a.no_nota')
+            ->addSelect('a.no_nota')
+            ->selectRaw("COALESCE(i.tgl, IF(a.approve = 'T', c.tgl, d.tgl)) as tgl_nota")
+            ->when($gabungY, fn($q) => $q->whereNotNull('i.no_nota'));
+
+        return DB::query()
+            ->fromSub($tidakTampil ? $barang(false)->unionAll($barang(true)) : $barang(false), 's')
+            ->when($sudahHarga !== null, fn($q) => $q->where('rupiah', $sudahHarga ? '<>' : '=', 0))
+            ->when($periode, fn($q) => $q->whereBetween('tgl_nota', $periode));
+    }
+
+    public static function stokDetail($nmgudang, ?bool $sudahHarga = null, bool $tidakTampil = false, ?array $periode = null)
+    {
+        return self::stok($nmgudang, $sudahHarga, $tidakTampil, $periode)->orderBy('id_buku_campur')->get();
+    }
+
+    public static function stokTotal($nmgudang, ?bool $sudahHarga = null, bool $tidakTampil = false, ?array $periode = null)
+    {
+        return self::stok($nmgudang, $sudahHarga, $tidakTampil, $periode)
+            ->selectRaw('COALESCE(SUM(gr), 0) as gr, COALESCE(SUM(gr * rupiah), 0) as ttl_rp')
+            ->first();
     }
 
     public static function semuaGudangBk($nmgudang, $termasukKosong = false, $kunci = false)
