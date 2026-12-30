@@ -55,8 +55,7 @@ class LaporanStokController extends Controller
         $proses = GudangBkModel::stokTotal(...[...self::STOK['proses'], $p]);
         $gabungY = GudangBkModel::gabungYTotal($p);
 
-        // setelah tutup buku: pembelian = nota yang dibuat sesudah saldo disimpan
-        $pembelian = $tutup ? $this->pembelian(null, (int) ($tutup->invoice_terakhir ?? 0)) : $this->pembelian();
+        $pembelian = $this->pembelian();
         $baris = fn($nama, $jenis) => [
             $nama,
             $this->saring($pembelian, $jenis)->sum('gr'),
@@ -73,7 +72,8 @@ class LaporanStokController extends Controller
         $pbInBk = $baris('Pembelian in bk', 'pembelian_in_bk');
         $masuk = [
             [$this->labelAwal($tutup), $awal->gr, $awal->rp, $tutup ? null : 'awal'],
-            ['Pembelian selanjutnya', $pbBk[1] + $pbInBk[1], $pbBk[2] + $pbInBk[2], null],
+            $pbBk,
+            $pbInBk,
         ];
         $sekarang = [
             ['Stok sekarang', $bk->gr, $bk->ttl_rp, 'bk'],
@@ -122,10 +122,80 @@ class LaporanStokController extends Controller
         ]);
     }
 
+    /**
+     * Detail sesudah tutup buku. Sumber datanya sama dengan sisi kanan:
+     * Stok sekarang = barang bk sekarang; Proses dan Reject = perpindahan sesudah tutup buku (+ in bk untuk Proses);
+     * Pembelian belum grading = nota sesudah tutup buku yang belum tercatat di buku campur.
+     */
+    private function detailSetelahTutup(string $jenis, object $t): array
+    {
+        $kolomBarang = [
+            ['ID', 'id_buku_campur', 'teks'], ['Buku', 'buku', 'teks'], ['Tgl Nota', 'tgl_nota', 'teks'],
+            ['Date', 'tgl', 'teks'], ['Grade', 'nm_grade', 'teks'], ['Pcs', 'pcs', 'angka'], ['Gram', 'gr', 'gram'],
+            ['Rp/Gr', 'rupiah', 'rp'], ['Ttl Rp', 'ttl_rp', 'total_rp'], ['Lot', 'no_lot', 'teks'],
+            ['Partai Herry', 'ket', 'teks'], ['Partai Sinta', 'ket2', 'teks'],
+        ];
+
+        if ($jenis === 'bk') {
+            $data = GudangBkModel::stokDetail(...[...self::STOK['bk'], null])->each(function ($d) {
+                $d->ttl_rp = $d->gr * $d->rupiah;
+            });
+
+            return [$kolomBarang, $data];
+        }
+
+        if ($jenis === 'belum_masuk') {
+            $kolom = [
+                ['Date', 'tgl', 'teks'], ['No Nota', 'no_nota', 'teks'], ['Lot', 'no_lot', 'teks'],
+                ['Suplier', 'suplier', 'teks'], ['Status', 'status', 'teks'], ['Gram', 'gr', 'gram'],
+                ['Ttl Rp', 'ttl_rp', 'total_rp'],
+            ];
+            $data = $this->pembelian()
+                ->where('in_bk', 'T')->where('tercatat', 0)
+                ->map(fn($d) => (object) [
+                    'tgl' => $d->tgl, 'no_nota' => $d->no_nota, 'no_lot' => $d->no_lot, 'suplier' => $d->suplier,
+                    'status' => 'Belum grading', 'gr' => $d->gr, 'ttl_rp' => $d->ttl_rp,
+                ])->values();
+
+            return [$kolom, $data];
+        }
+
+        // reject / proses: barang yang dipindah ke gudang itu sesudah tutup buku
+        $ke = $jenis === 'reject' ? 'reject' : 'produksi';
+        $data = DB::table('perpindahan_gudang as p')
+            ->leftJoin('buku_campur as a', 'a.id_buku_campur', '=', 'p.id_buku_campur')
+            ->leftJoin('grade as b', 'b.id_grade', '=', 'a.id_grade')
+            ->leftJoin('invoice_bk as i', 'i.no_nota', '=', 'a.no_nota')
+            ->where('p.tgl', '>', $t->tanggal)
+            ->where('p.ke', $ke)
+            ->orderBy('p.id')
+            ->selectRaw("p.id_buku_campur, CONCAT('Pindah dari ', COALESCE(p.dari, '-')) as asal, a.no_lot,
+                b.nm_grade, a.no_nota as buku, p.tgl, COALESCE(i.tgl, p.tgl) as tgl_nota, NULL as pcs,
+                p.gr, p.rupiah, a.ket, a.ket2")
+            ->get()
+            ->each(fn($d) => $d->ttl_rp = $d->gr * $d->rupiah);
+
+        if ($jenis === 'proses') {
+            $inBk = $this->saring($this->pembelian(), 'in_bk_wip')->map(fn($d) => (object) [
+                'id_buku_campur' => null, 'asal' => "In bk ($d->no_nota)", 'buku' => $d->no_lot, 'tgl_nota' => $d->tgl,
+                'tgl' => $d->tgl, 'nm_grade' => $d->suplier, 'pcs' => null, 'gr' => $d->gr,
+                'rupiah' => $d->gr > 0 ? $d->ttl_rp / $d->gr : 0, 'ttl_rp' => $d->ttl_rp, 'no_lot' => $d->no_lot,
+                'ket' => $d->ket, 'ket2' => null,
+            ]);
+            $data = $inBk->concat($data)->values();
+        }
+
+        return [array_merge([['ID', 'id_buku_campur', 'teks'], ['Asal', 'asal', 'teks']], array_slice($kolomBarang, 1)), $data];
+    }
     public function detail(string $jenis)
     {
+        // sesudah tutup buku, detail mengikuti sisi kanan
+        $tutup = $this->tutupTerakhir();
+        if ($tutup && in_array($jenis, ['bk', 'reject', 'proses', 'belum_masuk'], true)) {
+            [$kolom, $data] = $this->detailSetelahTutup($jenis, $tutup);
+        }
         // [judul kolom, nama field, tipe]; tipe rp hanya dikirim ke presiden
-        if (isset(self::STOK[$jenis]) || $jenis === 'gabung') {
+        elseif (isset(self::STOK[$jenis]) || $jenis === 'gabung') {
             $kolom = [
                 ['ID', 'id_buku_campur', 'teks'], ['Buku', 'buku', 'teks'], ['Tgl Nota', 'tgl_nota', 'teks'],
                 ['Date', 'tgl', 'teks'],
@@ -244,14 +314,14 @@ class LaporanStokController extends Controller
     }
 
     /** Nota pembelian di periode yang dipilih; tercatat = 1 kalau barangnya ada di buku campur */
-    private function pembelian(?array $periode = null, ?int $sejakId = null)
+    private function pembelian(?array $periode = null)
     {
         return DB::table('invoice_bk as a')
             ->leftJoinSub('SELECT no_nota, SUM(qty) as qty, GROUP_CONCAT(ket SEPARATOR ", ") as ket
                 FROM pembelian GROUP BY no_nota', 'p', 'p.no_nota', '=', 'a.no_nota')
             ->leftJoinSub('SELECT DISTINCT no_nota FROM buku_campur WHERE no_nota IS NOT NULL', 'b', 'b.no_nota', '=', 'a.no_nota')
             ->leftJoin('tb_suplier as s', 's.id_suplier', '=', 'a.id_suplier')
-            ->when($sejakId !== null, fn($q) => $q->where('a.id_invoice_bk', '>', $sejakId), fn($q) => $q->whereBetween('a.tgl', $periode ?? $this->periode))
+            ->whereBetween('a.tgl', $periode ?? $this->periode)
             ->orderBy('a.tgl')->orderBy('a.no_nota')
             ->selectRaw("a.tgl, a.no_nota, a.no_lot, COALESCE(s.nm_suplier, a.suplier_akhir) as suplier, p.ket,
                 COALESCE(a.in_bk, 'T') as in_bk, IF(b.no_nota IS NULL, 0, 1) as tercatat,
@@ -355,8 +425,8 @@ class LaporanStokController extends Controller
     {
         $map = ['bk' => 'bk', 'reject' => 'reject', 'produksi' => 'proses'];
         $aliran = ['bk' => [0.0, 0.0], 'reject' => [0.0, 0.0], 'proses' => [0.0, 0.0]];
-        // dihitung sejak saldo disimpan (bukan tanggalnya), supaya perpindahan di hari yang sama ikut terhitung
-        foreach (DB::table('perpindahan_gudang')->where('created_at', '>', $t->created_at)->get() as $p) {
+        // hanya perpindahan setelah tanggal tutup buku
+        foreach (DB::table('perpindahan_gudang')->where('tgl', '>', $t->tanggal)->get() as $p) {
             $gr = (float) $p->gr;
             $rp = $gr * (float) $p->rupiah;
             if (isset($map[$p->ke])) {
@@ -423,19 +493,18 @@ class LaporanStokController extends Controller
             abort(403);
         }
         $tgl = $this->tanggal($r->input('tanggal'));
-        $gr = $r->input('gr');
-        $rp = $r->input('rp');
-        if (!$tgl || !is_numeric($gr) || !is_numeric($rp) || (float) $gr < 0 || (float) $rp < 0) {
-            return back()->with('error', 'Isi tanggal, gram, dan rupiah dengan benar');
+        if (!$tgl) {
+            return back()->with('error', 'Isi tanggal tutup buku dengan benar');
         }
+        // saldo = barang bk yang ada sekarang (sama dengan Stok sekarang)
+        $bk = GudangBkModel::stokTotal(...[...self::STOK['bk'], null]);
         if (DB::table('tutup_buku')->where('tanggal', $tgl)->exists()) {
             return back()->with('error', 'Tutup buku untuk tanggal itu sudah ada');
         }
 
         DB::table('tutup_buku')->insert([
             'tanggal' => $tgl,
-            'invoice_terakhir' => (int) DB::table('invoice_bk')->max('id_invoice_bk'),
-            'bk_gr' => (float) $gr, 'bk_rp' => (float) $rp,
+            'bk_gr' => (float) $bk->gr, 'bk_rp' => (float) $bk->ttl_rp,
             'belum_gr' => 0, 'belum_rp' => 0,
             'proses_gr' => 0, 'proses_rp' => 0,
             'reject_gr' => 0, 'reject_rp' => 0,
@@ -443,7 +512,7 @@ class LaporanStokController extends Controller
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        return back()->with('sukses', 'Saldo awal ' . date('d-m-Y', strtotime($tgl)) . ' tersimpan');
+        return back()->with('sukses', 'Tutup buku ' . date('d-m-Y', strtotime($tgl)) . ' tersimpan');
     }
     private function jurnalGaji()    {
         return DB::table('jurnal')->where('id_akun', self::AKUN_GAJI)->whereBetween('tgl', $this->periode);

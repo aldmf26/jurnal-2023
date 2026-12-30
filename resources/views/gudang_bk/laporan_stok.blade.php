@@ -12,8 +12,10 @@
                 <h6 class="mt-1">{{ $title }} {{ date('d-m-Y', strtotime($dari)) }} s/d
                     {{ date('d-m-Y', strtotime($sampai)) }}</h6>
             </div>
-            <div class="col-lg-6">
-
+            <div class="col-lg-6 text-end">
+                @if ($presiden)
+                    <button type="button" class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#tutupBuku">Tutup buku</button>
+                @endif
             </div>
         </div>
     </x-slot>
@@ -81,6 +83,21 @@
                 @endforeach
             </div>
         @endforeach
+        @if ($presiden)
+            <x-theme.modal title="Tutup buku" idModal="tutupBuku" btnSave="T" size="modal-lg">
+                <form method="POST" action="{{ route('laporanStok.tutupBuku') }}">
+                    @csrf
+                    <div class="mb-3">
+                        <label class="form-label">Tanggal tutup buku</label>
+                        <input type="date" name="tanggal" class="form-control" required>
+                        <small class="text-muted">Saldo diambil dari stok gudang bk yang ada sekarang. Perpindahan dan pembelian setelah tanggal ini dihitung sebagai stok berikutnya.</small>
+                    </div>
+                    <div class="text-end mt-3">
+                        <button type="submit" class="btn btn-warning">Simpan tutup buku</button>
+                    </div>
+                </form>
+            </x-theme.modal>
+        @endif
         <x-theme.modal title="Detail" idModal="detailStok" btnSave="T" size="modal-xl">
             <p class="detail-info" role="status"></p>
             <div class="table-responsive detail-isi"></div>
